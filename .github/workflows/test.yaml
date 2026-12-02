@@ -1,7 +1,9 @@
 name: Run Tests
 
 # The tests run inside the generator image, the same one that consumers use, so
-# the generator is always tested with the toolchain it ships with.
+# the generator is always tested with the toolchain it ships with: the Python
+# tests and the compilation of the C++ code, on the telemetry protos and on the
+# fixtures (fixtures/proto, every kind of field).
 
 on:
     push:
@@ -25,11 +27,29 @@ jobs:
                   repository: "eagletrt/telemetry-serializers"
                   path: telemetry-serializers
 
-            - name: Build the generator image
-              run: docker build -t serializers:test .
+            - uses: docker/setup-buildx-action@v3
 
-            - name: Generate, compile and test
+            # Reads the amd64 cache that docker.yaml writes on main (the
+            # default branch's caches are readable from every branch), so the
+            # protobuf C++ library is not rebuilt on every run. Until main has
+            # that cache (before this change is merged) the image is built
+            # from scratch.
+            - name: Build the generator image
+              uses: docker/build-push-action@v6
+              with:
+                  context: .
+                  load: true
+                  tags: serializers:test
+                  cache-from: type=gha,scope=amd64
+
+            - name: Generate, test and compile (telemetry protos)
               run: |
                   docker run --rm \
                       -v "$PWD/telemetry-serializers/proto:/in:ro" \
+                      serializers:test check
+
+            - name: Generate, test and compile (fixtures)
+              run: |
+                  docker run --rm \
+                      -v "$PWD/fixtures/proto:/in:ro" \
                       serializers:test check

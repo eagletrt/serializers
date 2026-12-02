@@ -1,17 +1,26 @@
 # syntax=docker/dockerfile:1
 #
 # Generator image: everything needed to turn a folder of .proto files into the
-# C++/Python wrappers, the CMake project and the JSON Schemas.
+# C++/Python wrappers, the CMake project and the JSON Schemas, and to compile
+# the generated code with the same protobuf release.
 #
 #   docker run --rm -v $PWD/proto:/in:ro -v $PWD/out:/out \
-#     ghcr.io/eagletrt/serializers:<version> generate
+#     ghcr.io/eagletrt/serializers:<version> generate|python|cpp|check
 #
 # The toolchain versions are pinned here: the same image always produces the
 # same output. Published on ghcr.io on every `vX.Y.Z` tag (see
 # .github/workflows/docker.yaml).
 
-# Declared before the first FROM so that every stage can use it (see stage 2).
-ARG PROTOC_VERSION=35.1
+# The protobuf release used everywhere: protoc, the Python runtime
+# (protobuf 7.<release> in requirements.txt) and the C++ library. This is the
+# version the consumers must use too: it is written into the generated code
+# (PROTOBUF_VERSION) and the generated CMakeLists.txt checks it.
+# To change it: PROTOC_VERSION, the protoc and protobuf checksums below and
+# requirements.txt, all together. The build fails if they do not match.
+ARG PROTOC_VERSION=36.2
+# Abseil for the C++ library: the same release that vcpkg uses with
+# protobuf 7.36.2, so that the image matches the projects built with vcpkg.
+ARG ABSEIL_VERSION=20260107.1
 
 # ---- Stage 1: protoc-gen-jsonschema, built at a pinned commit ----------------
 # The project has no semver tags that Go can resolve, so `@latest` is a moving
@@ -32,23 +41,58 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go install \
     && test -x /out/protoc-gen-jsonschema
 
 # ---- Stage 2: protoc, from the official release -----------------------------
-# protoc 35.x is the release of the protobuf 7.35.x Python runtime pinned in
-# requirements.txt: the generated code and the runtime always match. Change
-# PROTOC_VERSION, both checksums and requirements.txt together. The checksums
-# are the sha256 digests that GitHub shows for the release assets; ADD fails
-# the build if a download does not match.
+# The checksums are the sha256 digests that GitHub shows for the release
+# assets; ADD fails the build if a download does not match.
 FROM scratch AS protoc-amd64
 ARG PROTOC_VERSION
-ADD --checksum=sha256:6930ebf62bd4ea607b98fff052596c6ee564b9835b4ce172c75a3f53ae9d91b7 \
+ADD --checksum=sha256:121f6c7afe1d4d0e3ea6aab9432038599250134cbf4474cb1167d2c7decd4278 \
     https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/protoc-${PROTOC_VERSION}-linux-x86_64.zip /protoc.zip
 FROM scratch AS protoc-arm64
 ARG PROTOC_VERSION
-ADD --checksum=sha256:01bf9d08808c7f96678b63f4bd8efa559bb4f83d5a7a270d5edaf507f9d5d9cf \
+ADD --checksum=sha256:8b8f18bd2b30346efbc698dd5a73dd7c805f3ef8380f6dfc95c768f3f1852f6a \
     https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/protoc-${PROTOC_VERSION}-linux-aarch_64.zip /protoc.zip
 FROM protoc-${TARGETARCH} AS protoc
 
-# ---- Stage 3: generator ------------------------------------------------------
+# ---- Stage 3: the protobuf C++ library, from the same release ---------------
+# Built from source because the Debian package is a different release. Only the
+# library is built (protoc comes from stage 2). It is installed in
+# /opt/protobuf, with Abseil, and used by `cpp` and `check` to compile the
+# generated code. Same base image as the final stage, so same compiler and libc.
+FROM python:3.14-slim-trixie AS protobuf-cpp
+ARG PROTOC_VERSION
+ARG ABSEIL_VERSION
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends g++ cmake ninja-build \
+    && rm -rf /var/lib/apt/lists/*
+ADD --checksum=sha256:4314e2a7cbac89cac25a2f2322870f343d81579756ceff7f431803c2c9090195 \
+    https://github.com/abseil/abseil-cpp/releases/download/${ABSEIL_VERSION}/abseil-cpp-${ABSEIL_VERSION}.tar.gz /src/abseil.tar.gz
+ADD --checksum=sha256:3d9642a662d10e68ebae5e53f14dcce5105684212d5078f8e0d47d1ab3ae6b64 \
+    https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/protobuf-${PROTOC_VERSION}.tar.gz /src/protobuf.tar.gz
+WORKDIR /src
+RUN tar xzf abseil.tar.gz && tar xzf protobuf.tar.gz \
+    && cmake -S abseil-cpp-${ABSEIL_VERSION} -B build-absl -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=17 \
+        -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DABSL_PROPAGATE_CXX_STD=ON \
+        -DABSL_BUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX=/opt/protobuf \
+    && cmake --build build-absl && cmake --install build-absl \
+    && cmake -S protobuf-${PROTOC_VERSION} -B build-protobuf -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=17 \
+        -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+        -Dprotobuf_BUILD_TESTS=OFF -Dprotobuf_BUILD_CONFORMANCE=OFF \
+        -Dprotobuf_BUILD_EXAMPLES=OFF -Dprotobuf_BUILD_PROTOC_BINARIES=OFF \
+        -Dprotobuf_BUILD_LIBUPB=OFF -Dprotobuf_WITH_ZLIB=OFF \
+        -Dprotobuf_LOCAL_DEPENDENCIES_ONLY=ON \
+        -DCMAKE_PREFIX_PATH=/opt/protobuf -DCMAKE_INSTALL_PREFIX=/opt/protobuf \
+    && cmake --build build-protobuf && cmake --install build-protobuf
+
+# ---- Stage 4: generator ------------------------------------------------------
 FROM python:3.14-slim-trixie
+
+# The C++ toolchain used by `cpp` and `check` to compile the generated code.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends g++ cmake ninja-build \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=protobuf-cpp /opt/protobuf /opt/protobuf
 
 # protoc (bin/protoc and the well-known types in include/) goes to /usr/local.
 # The zip does not keep the executable bit, hence the chmod. The build fails if
@@ -63,22 +107,26 @@ RUN --mount=from=protoc,source=/protoc.zip,target=/tmp/protoc.zip \
 # The Python dependencies, protobuf included, are pinned in requirements.txt.
 WORKDIR /opt/serializers
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt \
+    && python3 -c "import google.protobuf as p, sys; v = p.__version__.split('.', 1)[1]; sys.exit(0 if v == '${PROTOC_VERSION}' else f'protobuf {p.__version__} in requirements.txt is not the release ${PROTOC_VERSION}')" \
+    && echo "${PROTOC_VERSION}" > PROTOBUF_VERSION
 
 COPY --from=jsonschema /out/protoc-gen-jsonschema /usr/local/bin/protoc-gen-jsonschema
 COPY src ./src
 COPY scripts ./scripts
 COPY docker/serializers.sh /usr/local/bin/serializers
 RUN chmod +x /usr/local/bin/serializers scripts/compile_proto.sh scripts/generate_pb scripts/generate_schemas \
-    && ln -s serializers /usr/local/bin/generate \
-    && ln -s serializers /usr/local/bin/check \
-    && ln -s serializers /usr/local/bin/clean
+    && for cmd in generate check clean; do ln -s serializers "/usr/local/bin/$cmd"; done
+# No `python` or `cpp` shortcuts: they would hide the Python interpreter and the
+# C preprocessor. Use `serializers python` / `serializers cpp` (with docker run,
+# the entrypoint is already `serializers`: `docker run ... <image> python`).
 # /opt/serializers stays read-only: every run works in a temporary copy, so the
 # container can run as any user (docker run --user) and with --read-only
 # (plus a tmpfs on /tmp).
 
 ARG VERSION=dev
 ENV SERIALIZERS_VERSION=${VERSION} \
+    CMAKE_PREFIX_PATH=/opt/protobuf \
     HOME=/tmp \
     PYTHONDONTWRITEBYTECODE=1
 
