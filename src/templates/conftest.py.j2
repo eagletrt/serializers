@@ -14,7 +14,9 @@ if generated_dir not in sys.path:
 
 bool_list = [True, False]
 int_list = [1, 2, 3, 4, 5]
-float_list = [1.1, 2.2, 3.3, 4.4, 5.5]
+# Exactly representable as 32-bit floats: a proto `float` field returns the
+# same value after serialization, so the round-trip tests can compare with ==.
+float_list = [1.5, 2.25, 3.125, 4.75, 5.5]
 str_list = ["vabon", "vabon2", "vabon3", "vabon4", "vabon5"]
 loop_iterations_list = [5, 10]
 
