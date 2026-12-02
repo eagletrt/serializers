@@ -1,0 +1,49 @@
+// Covers the field kinds that the generated wrappers have to handle. It is
+// generated and tested by the CI together with the telemetry protos
+// (see .github/workflows/test.yaml and docker.yaml), so a regression shows up here even when
+// no telemetry message uses a given kind of field yet.
+syntax = "proto3";
+
+package example;
+
+enum Color {
+    COLOR_RED = 0;
+    COLOR_GREEN = 1;
+    COLOR_BLUE = 2;
+}
+
+message Point {
+    float x = 1;
+    double y = 2;
+}
+
+message Example {
+    // Scalars
+    int32 count = 1;
+    uint64 timestamp = 2;
+    float ratio = 3;
+    double value = 4;
+    bool enabled = 5;
+    string name = 6;
+
+    // Enums and messages
+    Color color = 7;
+    Point origin = 8;
+
+    // Lists
+    repeated Color colors = 9;
+    repeated Point points = 10;
+    repeated float ratios = 11;
+    repeated string tags = 12;
+
+    // Maps
+    map<uint32, Color> colorById = 13;
+    map<string, Point> pointByName = 14;
+    map<uint32, float> ratioById = 15;
+
+    // Oneof
+    oneof source {
+        string address = 16;
+        Color fallbackColor = 17;
+    }
+}
