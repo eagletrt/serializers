@@ -73,12 +73,12 @@ namespace {{ package.name }}
     {%- elif field.__class__.__name__ == "MapField" and utils.is_enum(field.value_type, file_elements) -%}
     {# Map of enum #}
     for(const auto& p : {{ field.name }}) {
-        ret.mutable_{{ field.name.lower() }}()->operator[](p.first) = static_cast<{{ package.name }}::{{ field.value_type }}>(p.second);
+        ret.mutable_{{ field.name.lower() }}()->operator[](p.first) = static_cast<Pb{{ package.name }}::{{ field.value_type }}>(p.second);
     }
     {%- elif field.cardinality == "REPEATED" and utils.is_enum(field.type, file_elements) -%}
     {# Vector of enums #}
     for(const auto& e : {{ field.name }}) {
-        ret.mutable_{{ field.name.lower() }}()->Add(static_cast<{{ package.name }}::{{ field.type }}>(e));
+        ret.mutable_{{ field.name.lower() }}()->Add(static_cast<Pb{{ package.name }}::{{ field.type }}>(e));
     }
     {%- elif (field.__class__.__name__ == "MapField") or (field.cardinality == "REPEATED") -%}
     {# Map OR vector #}
