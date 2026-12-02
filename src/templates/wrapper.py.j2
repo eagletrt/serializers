@@ -46,7 +46,9 @@ class {{ element.name }}:
         {%- if field.__class__.__name__ == "MapField" %}
         self._proto_message.{{ field.name }}.clear()
         for key, val in self.{{ field.name }}.items():
-        {%- if field.value_type in package_definitions[package.name] %}
+        {%- if utils.is_enum(field.value_type, file_elements) %}
+            self._proto_message.{{ field.name }}[key] = val.value
+        {%- elif field.value_type in package_definitions[package.name] %}
             val._populate_proto()
             self._proto_message.{{ field.name }}[key].CopyFrom(val._proto_message)
         {%- else %}
@@ -54,7 +56,10 @@ class {{ element.name }}:
         {%- endif %}
         {%- elif field.cardinality == "REPEATED" %}
         del self._proto_message.{{ field.name }}[:]
-        {%- if field.type in package_definitions[package.name] %}
+        {%- if utils.is_enum(field.type, file_elements) %}
+        for val in self.{{ field.name }}:
+            self._proto_message.{{ field.name }}.append(val.value)
+        {%- elif field.type in package_definitions[package.name] %}
         for val in self.{{ field.name }}:
             val._populate_proto()
             tmp = self._proto_message.{{ field.name }}.add()
@@ -99,13 +104,17 @@ class {{ element.name }}:
         return cls(
             {%- for field, oneof_name, is_oneof_first in utils.iter_message_fields(element.elements) %}
             {%- if field.__class__.__name__ == "MapField" %}
-            {%- if field.value_type in package_definitions[package.name] %}
+            {%- if utils.is_enum(field.value_type, file_elements) %}
+            {{ field.name }}={key: {{ field.value_type }}(val) for key, val in proto_message.{{ field.name }}.items()},
+            {%- elif field.value_type in package_definitions[package.name] %}
             {{ field.name }}={key: {{ field.value_type }}._from_proto(val) for key, val in proto_message.{{ field.name }}.items()},
             {%- else %}
             {{ field.name }}={key: {{ utils.typeof_py(field.value_type, package_definitions[package.name]) }}(val) for key, val in proto_message.{{ field.name }}.items()},
             {%- endif %}
             {%- elif field.cardinality == "REPEATED" %}
-            {%- if field.type in package_definitions[package.name] %}
+            {%- if utils.is_enum(field.type, file_elements) %}
+            {{ field.name }}=[{{ field.type }}(val) for val in proto_message.{{ field.name }}],
+            {%- elif field.type in package_definitions[package.name] %}
             {{ field.name }}=[{{ field.type }}._from_proto(val) for val in proto_message.{{ field.name }}],
             {%- else %}
             {{ field.name }}=[{{ utils.typeof_py(field.type, package_definitions[package.name]) }}(val) for val in proto_message.{{ field.name }}],
