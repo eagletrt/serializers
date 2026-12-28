@@ -59,6 +59,17 @@ def typeof_py(field_type: str, elements_names: list) -> str:
         print(f"Field type '{field_type}' is not valid, aborting...")
         exit(1)
 
+INTEROP_JSON_MESSAGES = {
+    "Actions.RtcmSourceCommand",
+    "Actions.RtcmSourceStatus",
+}
+
+def is_interop_json(package, message) -> bool:
+    return f"{package.name}.{message.name}" in INTEROP_JSON_MESSAGES
+
+def is_optional(field) -> bool:
+    return getattr(field, "cardinality", None) == "OPTIONAL"
+
 def to_lower_case(string: str) -> str:
     return string.lower()
 
