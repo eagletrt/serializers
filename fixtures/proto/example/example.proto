@@ -46,4 +46,8 @@ message Example {
         string address = 16;
         Color fallbackColor = 17;
     }
+
+    optional int32 limit = 18;
+    optional Color tint = 19;
+    optional Point corner = 20;
 }

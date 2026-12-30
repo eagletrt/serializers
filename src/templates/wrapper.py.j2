@@ -26,7 +26,7 @@ class {{ element.name }}:
     {{ field.name }}: Dict[{{ utils.typeof_py(field.key_type, package_definitions[package.name]) }}, {{ utils.typeof_py(field.value_type, package_definitions[package.name]) }}] = field(default_factory=dict)
     {%- elif field.cardinality == "REPEATED" %}
     {{ field.name }}: List[{{ utils.typeof_py(field.type, package_definitions[package.name]) }}] = field(default_factory=list)
-    {%- elif oneof_name %}
+    {%- elif oneof_name or utils.is_optional(field) %}
     {{ field.name }}: Optional[{{ utils.typeof_py(field.type, package_definitions[package.name]) }}] = None
     {%- elif field.type in package_definitions[package.name] %}
     {{ field.name }}: {{ field.type }} = None
@@ -68,7 +68,7 @@ class {{ element.name }}:
         for val in self.{{ field.name }}:
             self._proto_message.{{ field.name }}.append(val)
         {%- endif %}
-        {%- elif oneof_name %}
+        {%- elif oneof_name or utils.is_optional(field) %}
         {%- if field.type in package_definitions[package.name] %}
         {%- for elem in file_elements %}
         {%- if elem.__class__.__name__ == "Enum" and elem.name == field.type %}
@@ -119,7 +119,7 @@ class {{ element.name }}:
             {%- else %}
             {{ field.name }}=[{{ utils.typeof_py(field.type, package_definitions[package.name]) }}(val) for val in proto_message.{{ field.name }}],
             {%- endif %}
-            {%- elif oneof_name %}
+            {%- elif oneof_name or utils.is_optional(field) %}
             {%- if field.type in package_definitions[package.name] %}
             {%- for elem in file_elements %}
             {%- if elem.__class__.__name__ == "Enum" and elem.name == field.type %}
