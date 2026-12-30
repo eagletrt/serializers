@@ -108,5 +108,28 @@ def test_{{ utils.to_lower_case(element.name) }}({{ utils.to_lower_case(element.
     {{ utils.to_lower_case(element.name) }}2._populate_proto()
 
     assert {{ utils.to_lower_case(element.name) }} == {{ utils.to_lower_case(element.name) }}2
+{%- set optional_fields = [] %}
+{%- for field, oneof_name, is_oneof_first in utils.iter_message_fields(element.elements) %}
+{%- if utils.is_optional(field) %}{% set _ = optional_fields.append(field.name) %}{% endif %}
+{%- endfor %}
+{%- if optional_fields %}
+
+
+# An unset proto3 `optional` field must come back unset (None), not as its default value.
+def test_{{ utils.to_lower_case(element.name) }}_optional_unset({{ utils.to_lower_case(element.name) }}):
+    {%- for name in optional_fields %}
+    {{ utils.to_lower_case(element.name) }}.{{ name }} = None
+    {%- endfor %}
+
+    for {{ utils.to_lower_case(element.name) }}2 in (
+        {{ element.name }}.deserializeFromProtobufString({{ utils.to_lower_case(element.name) }}.serializeAsProtobufString()),
+        {{ element.name }}.deserializeFromJsonString({{ utils.to_lower_case(element.name) }}.serializeAsJsonString()),
+    ):
+        {{ utils.to_lower_case(element.name) }}2._populate_proto()
+        {%- for name in optional_fields %}
+        assert {{ utils.to_lower_case(element.name) }}2.{{ name }} is None
+        {%- endfor %}
+        assert {{ utils.to_lower_case(element.name) }} == {{ utils.to_lower_case(element.name) }}2
+{%- endif %}
 {%- endif %}
 {% endfor -%}

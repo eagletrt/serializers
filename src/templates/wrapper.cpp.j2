@@ -11,19 +11,19 @@ namespace {{ package.name }}
 {% if element.__class__.__name__ == "Message" -%}
 {{ element.name }}::{{ element.name }}(const Pb{{ package.name }}::{{ element.name }}& protobuf) {
     {%- for field, oneof_name, is_oneof_first in utils.iter_message_fields(element.elements) -%}
-    {%- if oneof_name and utils.is_message(field.type, file_elements) -%}
+    {%- if (oneof_name or utils.is_optional(field)) and utils.is_message(field.type, file_elements) -%}
     if(protobuf.has_{{ field.name.lower() }}()) {
         {{ field.name }} = protobuf.{{ field.name.lower() }}();
     } else {
         {{ field.name }} = std::nullopt;
     }
-    {%- elif oneof_name and utils.is_enum(field.type, file_elements) -%}
+    {%- elif (oneof_name or utils.is_optional(field)) and utils.is_enum(field.type, file_elements) -%}
     if(protobuf.has_{{ field.name.lower() }}()) {
         {{ field.name }} = static_cast<{{ field.type }}>(protobuf.{{ field.name.lower() }}());
     } else {
         {{ field.name }} = std::nullopt;
     }
-    {%- elif oneof_name -%}
+    {%- elif oneof_name or utils.is_optional(field) -%}
     if(protobuf.has_{{ field.name.lower() }}()) {
         {{ field.name }} = protobuf.{{ field.name.lower() }}();
     } else {
@@ -55,17 +55,17 @@ namespace {{ package.name }}
 {{ element.name }}::operator Pb{{ package.name }}::{{ element.name }}() const {
     Pb{{ package.name }}::{{ element.name }} ret;
     {%- for field, oneof_name, is_oneof_first in utils.iter_message_fields(element.elements) -%}
-    {%- if oneof_name and utils.is_message(field.type, file_elements) -%}
+    {%- if (oneof_name or utils.is_optional(field)) and utils.is_message(field.type, file_elements) -%}
     {# Optional message field in oneof #}
     if({{ field.name }}.has_value()) {
         *(ret.mutable_{{ field.name.lower() }}()) = *{{ field.name }};
     }
-    {%- elif oneof_name and utils.is_enum(field.type, file_elements) -%}
+    {%- elif (oneof_name or utils.is_optional(field)) and utils.is_enum(field.type, file_elements) -%}
     {# Optional enum field in oneof #}
     if({{ field.name }}.has_value()) {
         ret.set_{{ field.name.lower() }}(static_cast<Pb{{ package.name }}::{{ field.type }}>({{ field.name }}.value()));
     }
-    {%- elif oneof_name -%}
+    {%- elif oneof_name or utils.is_optional(field) -%}
     {# Optional primitive field in oneof #}
     if({{ field.name }}.has_value()) {
         ret.set_{{ field.name.lower() }}({{ field.name }}.value());
@@ -102,6 +102,14 @@ std::string {{ element.name }}::serializeAsJsonString() const {
     std::string ret;
     google::protobuf::util::JsonPrintOptions options;
     options.add_whitespace = true;
+    {%- if utils.is_interop_json(package, element) %}
+    options.preserve_proto_field_names = true;
+#if GOOGLE_PROTOBUF_VERSION >= 5026000
+    options.always_print_fields_with_no_presence = true;
+#else
+    options.always_print_primitive_fields = true;
+#endif
+    {%- endif %}
     std::ignore = google::protobuf::util::MessageToJsonString(protobuf, &ret, options);
     return ret;
 }
@@ -113,7 +121,13 @@ std::string {{ element.name }}::serializeAsProtobufString() const {
 
 bool {{ element.name }}::deserializeFromJsonString(const std::string& str) {
     Pb{{ package.name }}::{{ element.name }} protobuf;
+    {%- if utils.is_interop_json(package, element) %}
+    google::protobuf::util::JsonParseOptions options;
+    options.ignore_unknown_fields = true;
+    auto status = google::protobuf::util::JsonStringToMessage(str, &protobuf, options);
+    {%- else %}
     auto status = google::protobuf::util::JsonStringToMessage(str, &protobuf);
+    {%- endif %}
     if(status.ok()) {
         *this = protobuf;
         return true;

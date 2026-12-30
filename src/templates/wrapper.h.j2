@@ -33,7 +33,7 @@ struct {{ element.name }}
     std::unordered_map<{{ utils.typeof(field.key_type, package_definitions[package.name]) }}, {{ utils.typeof(field.value_type, package_definitions[package.name]) }}> {{ field.name }};
     {% elif field.cardinality == "REPEATED" -%}
     std::vector<{{ utils.typeof(field.type, package_definitions[package.name]) }}> {{field.name}};
-    {% elif oneof_name -%}
+    {% elif oneof_name or utils.is_optional(field) -%}
     std::optional<{{ utils.typeof(field.type, package_definitions[package.name]) }}> {{ field.name }};
     {% else -%}
     {{ utils.typeof(field.type, package_definitions[package.name]) }} {{ field.name }}{};
